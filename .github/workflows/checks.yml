@@ -1,84 +1,21 @@
-name: Workspace
+name: Checks
 
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: workspace-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   checks:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            system: x86_64-linux
-          - os: macos-15
-            system: aarch64-darwin
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31
-      - name: Verify native runner architecture
-        env:
-          EXPECTED_SYSTEM: ${{ matrix.system }}
-        run: test "$(nix eval --impure --raw --expr builtins.currentSystem)" = "$EXPECTED_SYSTEM"
-      # Never realize the full dev shell or build rustc in CI.
-      - name: Format and syntax
-        if: runner.os == 'Linux'
-        run: |
-          nix shell --inputs-from . nixpkgs#just nixpkgs#nixfmt --max-jobs 0 --command bash -euc '
-            nixfmt --check flake.nix
-            just --fmt --check
-          '
-          for profile in bootstrap/*.toml; do python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$profile"; done
-          git diff --check
-      - name: Evaluate both platforms without building packages
-        if: runner.os == 'Linux'
-        run: nix flake check --all-systems --no-build
-      - name: Core tools and recipe wiring
-        shell: bash
-        run: |
-          tools=(
-            nixpkgs#bash nixpkgs#coreutils nixpkgs#git nixpkgs#curl nixpkgs#just
-            nixpkgs#python3 nixpkgs#cmake nixpkgs#ninja nixpkgs#pkg-config nixpkgs#stdenv.cc
-          )
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            tools+=(nixpkgs#patchelf)
-          fi
-          nix shell --inputs-from . "${tools[@]}" --max-jobs 0 --command bash -euo pipefail <<'SMOKE'
-          export RUST_SOURCE="$RUNNER_TEMP/tool smoke/rust" JOBS=2
-          stage1="$RUST_SOURCE/build/host/stage1/bin"
-          mkdir -p "$stage1"
-          # Stand-ins record how recipes invoke bootstrap and stage1 tools.
-          printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$PWD" "$@"' > "$RUST_SOURCE/x"
-          cp "$RUST_SOURCE/x" "$stage1/rustc"
-          chmod +x "$RUST_SOURCE/x" "$stage1/rustc"
-          just setup
-          test "$(realpath "$RUST_SOURCE/bootstrap.toml")" = "$(realpath bootstrap/dev.toml)"
-          test "$(just build | head -1)" = "$(realpath "$RUST_SOURCE")"
-          test "$(just build | tail -n +2 | paste -sd ' ' -)" = "build --jobs 2 library"
-          test "$(just test 'tests/ui/a b' --bless | tail -n +2 | paste -sd '|' -)" = "test|--jobs|2|tests/ui/a b|--bless"
-          test "$(just run rustc repros/add.rs | tail -n +2)" = "repros/add.rs"
-          printf '%s\n' '#include <stdio.h>' 'int main(void) { puts("cc OK"); return 0; }' > "$RUNNER_TEMP/tool smoke/main.c"
-          cc "$RUNNER_TEMP/tool smoke/main.c" -o "$RUNNER_TEMP/tool smoke/main"
-          "$RUNNER_TEMP/tool smoke/main"
-          python3 -c 'import ssl, tomllib; print("Python runtime OK")'
-          curl --version | head -1
-          cmake --version | head -1
-          ninja --version
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            patchelf --version
-          fi
-          SMOKE
+      - run: nix flake check --all-systems --no-build
+      - run: nix shell --inputs-from . nixpkgs#nixfmt nixpkgs#shellcheck --command bash -c 'nixfmt --check flake.nix && shellcheck setup'

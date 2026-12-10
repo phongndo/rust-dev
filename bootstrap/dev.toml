@@ -1,5 +1,0 @@
-# Build policy lives here, not in the shell or command recipes.
-# `just setup` links rust/bootstrap.toml here so editors and plain `./x` agree.
-# Before editing src/llvm-project, set `llvm.download-ci-llvm = "if-unchanged"`.
-profile = "compiler"
-change-id = "ignore"

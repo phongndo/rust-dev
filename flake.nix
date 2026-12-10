@@ -1,65 +1,41 @@
 {
-  description = "Rust compiler development tools";
+  description = "Rust compiler development shell";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
     { nixpkgs, ... }:
-    let
-      systems = nixpkgs.lib.genAttrs [
-        "aarch64-darwin"
-        "x86_64-linux"
-      ];
-    in
     {
-      formatter = systems (system: nixpkgs.legacyPackages.${system}.nixfmt);
-      devShells = systems (
+      devShells = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-linux" ] (
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
           inherit (pkgs) lib;
           linux = pkgs.stdenv.hostPlatform.isLinux;
-          libraries = with pkgs; [
-            curl
-            libiconv
-            openssl
-            zlib
-          ];
         in
         {
-          default = pkgs.mkShell {
-            packages =
-              with pkgs;
-              [
-                bash
-                cmake
-                coreutils
-                curl
-                fd
-                gh
-                git
-                hyperfine
-                jq
-                just
-                ninja
-                nixd
-                nixfmt
-                pkg-config
-                python3
-                ripgrep
-                rust-analyzer
-              ]
-              ++ lib.optionals linux [
-                gdb
-                lldb
-                patchelf
-                perf
-              ];
-            buildInputs = libraries;
-            # Bootstrap patches downloaded stage0/CI-LLVM binaries on NixOS with
-            # `nix-build '<nixpkgs>'`; resolve that to this flake's pinned nixpkgs.
+          # On macOS, Apple's compiler: Nix's would load rustc's libLLVM during the build.
+          default = (if linux then pkgs.mkShell else pkgs.mkShellNoCC) {
+            packages = [
+              pkgs.cmake
+              pkgs.ninja
+              pkgs.pkg-config
+              pkgs.python3
+            ]
+            ++ lib.optionals linux [
+              pkgs.gdb
+              pkgs.lldb
+              pkgs.patchelf
+              pkgs.perf
+            ];
+            buildInputs = lib.optionals linux [
+              pkgs.curl
+              pkgs.openssl
+              pkgs.zlib
+            ];
+            # On NixOS, bootstrap patches the compilers it downloads with this nixpkgs.
             NIX_PATH = "nixpkgs=${nixpkgs}";
-            # Stage0 cargo dlopens libcurl.
+            # The downloaded cargo loads libcurl at run time.
             LD_LIBRARY_PATH = lib.optionalString linux (
               lib.makeLibraryPath [
                 pkgs.curl
@@ -67,7 +43,7 @@
               ]
             );
             SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-            # Avoid writing ICE report files into the checkout.
+            # No crash report files in the checkout.
             RUSTC_ICE = "0";
           };
         }

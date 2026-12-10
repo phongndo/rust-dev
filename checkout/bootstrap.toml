@@ -1,0 +1,4 @@
+# For work on the compiler. Before editing src/llvm-project, set
+# llvm.download-ci-llvm = "if-unchanged".
+profile = "compiler"
+change-id = "ignore"

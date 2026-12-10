@@ -1,6 +1,0 @@
-# Full debug information for stepping through rustc in a debugger.
-profile = "compiler"
-change-id = "ignore"
-
-[rust]
-debuginfo-level = 2

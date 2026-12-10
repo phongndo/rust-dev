@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Link checkout/ into a Rust checkout or worktree, hidden from Git there.
+# Usage: ./setup [CHECKOUT]; the default is the rust next to this repo.
+set -euo pipefail
+
+tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+cd "${1:-$tools/../rust}"
+exclude=$(git rev-parse --git-path info/exclude) # Like .gitignore, but never committed.
+
+git -C "$tools/checkout" ls-files | while read -r file; do
+  if [[ -e $file && ! -L $file ]]; then
+    echo "$PWD/$file exists and is not a link; move it aside first" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$file")"
+  ln -sfn "$tools/checkout/$file" "$file"
+  git check-ignore -q "$file" || echo "/$file" >> "$exclude"
+done
+direnv allow
+echo "$PWD now uses $tools"
