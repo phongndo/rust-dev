@@ -12,6 +12,7 @@
           pkgs = nixpkgs.legacyPackages.${system};
           inherit (pkgs) lib;
           linux = pkgs.stdenv.hostPlatform.isLinux;
+          rpath = lib.optionalString linux "-Clink-arg=-Wl,-rpath,${lib.getLib pkgs.stdenv.cc.cc}/lib";
         in
         {
           # On macOS, Apple's compiler: Nix's would load rustc's libLLVM during the build.
@@ -25,23 +26,18 @@
             ++ lib.optionals linux [
               pkgs.gdb
               pkgs.lldb
-              pkgs.patchelf
               pkgs.perf
             ];
             buildInputs = lib.optionals linux [
-              pkgs.curl
               pkgs.openssl
               pkgs.zlib
             ];
             # On NixOS, bootstrap patches the compilers it downloads with this nixpkgs.
             NIX_PATH = "nixpkgs=${nixpkgs}";
-            # The downloaded cargo loads libcurl at run time.
-            LD_LIBRARY_PATH = lib.optionalString linux (
-              lib.makeLibraryPath [
-                pkgs.curl
-                pkgs.stdenv.cc.cc.lib
-              ]
-            );
+            # Only bootstrap reads these. An LD_LIBRARY_PATH would let the compiler it builds
+            # find libstdc++ too, but breaks other programs run in the checkout, such as nix.
+            RUSTFLAGS_BOOTSTRAP = rpath;
+            RUSTFLAGS_NOT_BOOTSTRAP = rpath;
             SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
             # No crash report files in the checkout.
             RUSTC_ICE = "0";
